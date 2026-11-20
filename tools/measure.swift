@@ -1,6 +1,6 @@
 // Show colour patches on one display and read each with ArgyllCMS spotread.
 //
-//   swift tools/measure.swift <display-id> [--native | --profile file.icc] [--ccss file.ccss] [--size points] R,G,B [R,G,B ...]
+//   swift tools/measure.swift <display-id> [--native | --profile file.icc] [--ccss file.ccss] [--size points] [--surround level] R,G,B [R,G,B ...]
 //   swift tools/measure.swift <display-id> --restore
 //   swift tools/measure.swift <display-id> --assign file.icc
 //   swift tools/measure.swift list
@@ -12,7 +12,10 @@
 // --native assigns plain Display P3 (no vcgt curve) to the display for the
 // run; --profile assigns the given profile, to try a correction. Either way
 // the display's original profile is assigned again at the end. --ccss passes a
-// spectral correction for the display's technology to spotread.
+// spectral correction for the display's technology to spotread. --surround
+// sets the grey level (0..1) of the rest of the screen, which is black by
+// default; panels that respond to how much of the screen is lit read
+// differently with it.
 //
 // The gamma table is never set directly. On macOS 27.2 a table set with
 // CGSetDisplayTransferBy* was left as all zeros (a black screen) when the
@@ -33,7 +36,7 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-let usage = "usage: measure.swift list | <display-id> [--native | --profile file.icc | --restore | --assign file.icc] [--ccss file.ccss] [--size points] R,G,B ..."
+let usage = "usage: measure.swift list | <display-id> [--native | --profile file.icc | --restore | --assign file.icc] [--ccss file.ccss] [--size points] [--surround level] R,G,B ..."
 var args = Array(CommandLine.arguments.dropFirst())
 
 func customProfile(of display: CGDirectDisplayID) -> URL? {
@@ -61,6 +64,7 @@ var restoreOnly = false
 var permanent: URL? = nil
 var ccss: String? = nil
 var size: CGFloat = 600
+var surround: CGFloat = 0
 var patches: [[CGFloat]] = []
 while !args.isEmpty {
     let a = args.removeFirst()
@@ -76,6 +80,8 @@ while !args.isEmpty {
         restoreOnly = true
     } else if a == "--size", !args.isEmpty, let s = Double(args.removeFirst()) {
         size = CGFloat(s)
+    } else if a == "--surround", !args.isEmpty, let s = Double(args.removeFirst()) {
+        surround = CGFloat(s)
     } else {
         let v = a.split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }
         if v.count != 3 { fail("bad patch: \(a)") }
@@ -168,10 +174,11 @@ func colour(_ v: [CGFloat]) -> NSColor {
     return NSColor(colorSpace: space, components: [v[0], v[1], v[2], 1], count: 4)
 }
 
-// Black backdrop keeps the average picture level constant between patches.
+// A fixed backdrop keeps the average picture level steady between patches.
 let backdrop = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
 backdrop.level = .screenSaver
-backdrop.backgroundColor = colour([0, 0, 0])
+backdrop.colorSpace = space
+backdrop.backgroundColor = colour([surround, surround, surround])
 backdrop.ignoresMouseEvents = true
 backdrop.orderFrontRegardless()
 

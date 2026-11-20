@@ -82,13 +82,15 @@ def build(args):
 
 
 def measure(args):
-    command = ["swift", HELPER, str(args.display)]
+    # caffeinate keeps the display awake: a run is long enough for it to dim or sleep.
+    command = ["caffeinate", "-d", "swift", HELPER, str(args.display)]
     if args.profile:
         command += ["--profile", args.profile]
     elif not args.installed:
         command += ["--native"]
     if args.ccss:
         command += ["--ccss", args.ccss]
+    command += ["--surround", str(args.surround), "--size", str(args.size)]
     command += [",".join("%.6f" % v for v in p) for p in calibrate.PATCHES]
 
     result = {
@@ -96,6 +98,8 @@ def measure(args):
         "profile": os.path.basename(args.profile) if args.profile else ("installed" if args.installed else "native"),
         "ccss": os.path.basename(args.ccss) if args.ccss else None,
         "instrument": "ArgyllCMS spotread -y n",
+        "surround": args.surround,
+        "patch_size": args.size,
         "readings": [],
     }
     if args.note:
@@ -113,6 +117,9 @@ def measure(args):
                   % (len(result["readings"]), len(calibrate.PATCHES), item["rgb"], item["Y"], item["x"], item["y"]))
     if process.wait() != 0:
         sys.exit("measurement failed; nothing written")
+    greys = sorted((r["rgb"][0], r["Y"]) for r in result["readings"] if r["rgb"][0] == r["rgb"][1] == r["rgb"][2])
+    if any(b[1] <= a[1] for a, b in zip(greys, greys[1:]) if b[0] > a[0]):
+        sys.exit("grey readings do not rise with level, so something interrupted the run; nothing written")
     with open(args.output, "w") as f:
         json.dump(result, f, indent=1)
         f.write("\n")
@@ -131,6 +138,21 @@ def calibrate_command(args):
     write_profile(out, args.name, curves)
     print("%s | native white x %.4f y %.4f at %.1f cd/m2 | linear gains R %.4f G %.4f B %.4f | peak brightness kept %.1f%%"
           % (out, info["native_white"][0], info["native_white"][1], info["native_peak"], *info["gains"], 100 * info["kept"]))
+
+
+def refine(args):
+    with open(args.native) as f:
+        native = json.load(f)["readings"]
+    with open(args.through) as f:
+        through = json.load(f)["readings"]
+    with open(args.profile, "rb") as f:
+        data = f.read()
+    tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
+    curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
+    name = args.name or icc.read_mluc(tags[b"desc"])
+    out = args.output or args.profile
+    write_profile(out, name, calibrate.refine(curves, native, through, target_of(args), args.tone))
+    print("wrote", out)
 
 
 def verify(args):
@@ -165,6 +187,8 @@ def main():
     m.add_argument("--ccss", help="spectral correction file for the display's technology")
     m.add_argument("--profile", help="measure through this profile instead of the bare display")
     m.add_argument("--installed", action="store_true", help="measure through the profile already assigned")
+    m.add_argument("--surround", type=float, default=0.0, help="grey level of the rest of the screen, 0..1 (default 0, black)")
+    m.add_argument("--size", type=float, default=600, help="patch size in points (default 600)")
     m.add_argument("--note", help="free text stored in the file, such as the monitor's mode")
     m.add_argument("-o", "--output", required=True, help="measurement file to write (JSON)")
     m.set_defaults(func=measure)
@@ -175,6 +199,15 @@ def main():
     c.add_argument("-o", "--output", help="output path (default: <name>.icc)")
     add_target(c)
     c.set_defaults(func=calibrate_command)
+
+    r = sub.add_parser("refine", help="correct a profile using a measurement taken through it")
+    r.add_argument("native", help="the native measurement the profile was built from")
+    r.add_argument("through", help="a measurement taken through the profile")
+    r.add_argument("--profile", required=True, help="the profile that was measured")
+    r.add_argument("--name", help="name for the new profile (default: keep the old name)")
+    r.add_argument("-o", "--output", help="output path (default: overwrite the profile)")
+    add_target(r)
+    r.set_defaults(func=refine)
 
     v = sub.add_parser("verify", help="compare a measurement taken through a profile with the target")
     v.add_argument("measurement", help="file written by 'measure --profile' or 'measure --installed'")

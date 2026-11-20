@@ -68,6 +68,19 @@ class CalibrateTests(unittest.TestCase):
             self.assertAlmostEqual(dx, 0.0, delta=0.0005)
             self.assertAlmostEqual(dy, 0.0, delta=0.0005)
 
+    def test_refine_converges_from_a_rough_start(self):
+        # Start from straight-line curves that only fix white, as the first prototype did.
+        gains, _ = colour.white_gains(WHITE, primaries=PRIMARIES)
+        curves = [[i / 255 * g ** (1 / 2.2) for i in range(256)] for g in gains]
+        for _ in range(6):
+            readings = [through(curves, p) for p in calibrate.PATCHES]
+            curves = calibrate.refine(curves, NATIVE, readings)
+        readings = [through(curves, p) for p in calibrate.PATCHES]
+        for level, Y, tone, dx, dy in calibrate.check(readings):
+            self.assertAlmostEqual(tone, 0.0, delta=1.0, msg=level)
+            self.assertAlmostEqual(dx, 0.0, delta=0.0005, msg=level)
+            self.assertAlmostEqual(dy, 0.0, delta=0.0005, msg=level)
+
     def test_curves_are_monotonic_and_in_range(self):
         curves, _ = calibrate.curves_from_measurement(NATIVE)
         for curve in curves:

@@ -4,7 +4,8 @@ import math
 
 from . import colour
 
-GREY_LEVELS = [1 / 32] + [i / 16 for i in range(1, 17)]
+# Sixteenths, with extra steps in the shadows where displays track worst.
+GREY_LEVELS = sorted([i / 16 for i in range(1, 17)] + [1 / 32, 3 / 64, 3 / 32, 5 / 32, 7 / 32])
 PRIMARIES = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 # White first and last, to show drift over the run.
 PATCHES = [[1, 1, 1]] + PRIMARIES + [[v, v, v] for v in GREY_LEVELS[:-1]] + [[1, 1, 1]]
@@ -109,6 +110,43 @@ def curves_from_measurement(readings, target_white=colour.D65, tone="srgb", entr
     kept = sum(M[1][c] * gains[c] for c in range(3)) / Y
     info = {"native_white": (X / (X + Y + Z), Y / (X + Y + Z)), "native_peak": Y, "gains": gains, "kept": kept}
     return curves, info
+
+
+def refine(curves, native, through, target_white=colour.D65, tone="srgb"):
+    """Correct curves using grey readings taken through them.
+
+    At each measured grey the channel amounts actually produced are compared
+    with the amounts wanted, and the curve is nudged by that ratio. The white
+    reading's luminance is kept, so only white's colour and the ramp change.
+    """
+    M, _, _ = display_model(native)
+    Minv = colour.inv(M)
+    eotf = tone_function(tone)
+    peak = _find(through, [1, 1, 1])[1]
+    full = colour.mul(Minv, [peak * v for v in colour.xy_to_XYZ(*target_white)])
+    levels = sorted({r["rgb"][0] for r in through if r["rgb"][0] == r["rgb"][1] == r["rgb"][2] and r["rgb"][0] > 0})
+    factors = [[], [], []]
+    for v in levels:
+        got = colour.mul(Minv, _find(through, [v, v, v]))
+        for c in range(3):
+            ratio = full[c] * eotf(v) / got[c] if got[c] > 0 else 1.0
+            factors[c].append(math.log(min(1.25, max(0.8, ratio ** (1 / 2.2)))))
+    out = []
+    for c in range(3):
+        n = len(curves[c]) - 1
+        new = []
+        for i, value in enumerate(curves[c]):
+            s = i / n
+            if s <= levels[0]:
+                f = factors[c][0]
+            else:
+                k = next(j for j in range(1, len(levels)) if s <= levels[j])
+                t = (s - levels[k - 1]) / (levels[k] - levels[k - 1])
+                f = factors[c][k - 1] + (factors[c][k] - factors[c][k - 1]) * t
+            value = min(1.0, value * math.exp(f))
+            new.append(max(value, new[-1]) if new else value)
+        out.append(new)
+    return out
 
 
 def check(readings, target_white=colour.D65, tone="srgb"):
