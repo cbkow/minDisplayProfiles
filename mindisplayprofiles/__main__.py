@@ -103,6 +103,10 @@ def measure(args):
         command += ["--native"]
     if args.ccss:
         command += ["--ccss", args.ccss]
+    if args.observer != "1931_2":
+        if not args.ccss:
+            sys.exit("--observer needs --ccss: a colorimeter can only change observer with spectral data for the display")
+        command += ["--observer", args.observer]
     command += ["--surround", str(args.surround), "--size", str(args.size)]
     patches = calibrate.PATCHES
     if args.between:
@@ -115,6 +119,7 @@ def measure(args):
         "date": datetime.date.today().isoformat(),
         "profile": os.path.basename(args.profile) if args.profile else ("installed" if args.installed else "native"),
         "ccss": os.path.basename(args.ccss) if args.ccss else None,
+        "observer": args.observer,
         "instrument": "ArgyllCMS spotread -y n",
         "surround": args.surround,
         "patch_size": args.size,
@@ -144,14 +149,21 @@ def measure(args):
     print("wrote", args.output)
 
 
-def target_of(args):
-    return tuple(args.target_white) if args.target_white else colour.D65
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def target_of(args, measurement):
+    """The target white: as given, or D65 under the observer the readings were taken with."""
+    if args.target_white:
+        return tuple(args.target_white)
+    return colour.D65_BY_OBSERVER[measurement.get("observer", "1931_2")]
 
 
 def calibrate_command(args):
-    with open(args.measurement) as f:
-        readings = json.load(f)["readings"]
-    curves, info = calibrate.curves_from_measurement(readings, target_of(args), args.tone)
+    measurement = load(args.measurement)
+    curves, info = calibrate.curves_from_measurement(measurement["readings"], target_of(args, measurement), args.tone)
     out = args.output or args.name + ".icc"
     write_profile(out, args.name, curves)
     print("%s | native white x %.4f y %.4f at %.1f cd/m2 | linear gains R %.4f G %.4f B %.4f | peak brightness kept %.1f%%"
@@ -159,17 +171,17 @@ def calibrate_command(args):
 
 
 def refine(args):
-    with open(args.native) as f:
-        native = json.load(f)["readings"]
-    with open(args.through) as f:
-        through = json.load(f)["readings"]
+    native = load(args.native)
+    through = load(args.through)
+    if native.get("observer", "1931_2") != through.get("observer", "1931_2"):
+        sys.exit("the two measurements were taken with different observers")
     with open(args.profile, "rb") as f:
         data = f.read()
     tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
     curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
     name = args.name or icc.read_mluc(tags[b"desc"])
     out = args.output or args.profile
-    write_profile(out, name, calibrate.refine(curves, native, through, target_of(args), args.tone))
+    write_profile(out, name, calibrate.refine(curves, native["readings"], through["readings"], target_of(args, through), args.tone))
     print("wrote", out)
 
 
@@ -204,15 +216,17 @@ def tag(args):
 
 
 def verify(args):
-    with open(args.measurement) as f:
-        readings = json.load(f)["readings"]
+    measurement = load(args.measurement)
+    target = target_of(args, measurement)
+    print("observer %s, target white x %.4f y %.4f" % (measurement.get("observer", "1931_2"), target[0], target[1]))
     print("level   cd/m2     tone error   dx       dy")
-    for level, Y, tone, dx, dy in calibrate.check(readings, target_of(args), args.tone):
+    for level, Y, tone, dx, dy in calibrate.check(measurement["readings"], target, args.tone):
         print("%.4f  %8.3f  %+8.1f%%   %+.4f  %+.4f" % (level, Y, tone, dx, dy))
 
 
 def add_target(parser):
-    parser.add_argument("--target-white", nargs=2, type=float, metavar=("X", "Y"), help="target white as CIE xy (default D65)")
+    parser.add_argument("--target-white", nargs=2, type=float, metavar=("X", "Y"),
+                        help="target white as xy (default: D65 under the measurement's observer)")
     parser.add_argument("--tone", default="srgb", help="target tone curve: srgb (default) or a gamma such as 2.4")
 
 
@@ -233,6 +247,8 @@ def main():
     m = sub.add_parser("measure", help="read white, the primaries and a grey ramp with a colorimeter")
     m.add_argument("--display", type=int, required=True, help="CoreGraphics display ID")
     m.add_argument("--ccss", help="spectral correction file for the display's technology")
+    m.add_argument("--observer", default="1931_2", choices=sorted(colour.D65_BY_OBSERVER),
+                   help="observer used to turn spectra into numbers (default 1931_2; 2015_2 suits narrow-spectrum panels)")
     m.add_argument("--profile", help="measure through this profile instead of the bare display")
     m.add_argument("--installed", action="store_true", help="measure through the profile already assigned")
     m.add_argument("--between", action="store_true", help="read greys halfway between the usual steps (for verify only)")

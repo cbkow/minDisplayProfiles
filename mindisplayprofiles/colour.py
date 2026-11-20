@@ -3,6 +3,16 @@
 P3_PRIMARIES = ((0.680, 0.320), (0.265, 0.690), (0.150, 0.060))
 D65 = (0.3127, 0.3290)
 
+# Where D65 sits under each observer ArgyllCMS offers (computed with spec2cie
+# from the D65 spectrum). Readings taken with an observer must be aimed at
+# that observer's D65, not at the 1931 numbers.
+D65_BY_OBSERVER = {
+    "1931_2": D65,
+    "2015_2": (0.31345, 0.33080),
+    "1964_10": (0.31382, 0.33100),
+    "2015_10": (0.31379, 0.33127),
+}
+
 
 def inv(m):
     a, b, c, d, e, f, g, h, i = [x for r in m for x in r]
