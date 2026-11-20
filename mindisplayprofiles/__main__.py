@@ -95,7 +95,12 @@ def measure(args):
     if args.ccss:
         command += ["--ccss", args.ccss]
     command += ["--surround", str(args.surround), "--size", str(args.size)]
-    command += [",".join("%.6f" % v for v in p) for p in calibrate.PATCHES]
+    patches = calibrate.PATCHES
+    if args.between:
+        # Greys halfway between the usual steps, to check what the usual steps cannot see.
+        g = calibrate.GREY_LEVELS
+        patches = [[1, 1, 1]] + [[(a + b) / 2] * 3 for a, b in zip(g, g[1:])] + [[1, 1, 1]]
+    command += [",".join("%.6f" % v for v in p) for p in patches]
 
     result = {
         "date": datetime.date.today().isoformat(),
@@ -118,7 +123,7 @@ def measure(args):
         else:
             result["readings"].append(item)
             print("%2d/%d  rgb %-27s Y %9.4f  x %.4f  y %.4f"
-                  % (len(result["readings"]), len(calibrate.PATCHES), item["rgb"], item["Y"], item["x"], item["y"]))
+                  % (len(result["readings"]), len(patches), item["rgb"], item["Y"], item["x"], item["y"]))
     if process.wait() != 0:
         sys.exit("measurement failed; nothing written")
     greys = sorted((r["rgb"][0], r["Y"]) for r in result["readings"] if r["rgb"][0] == r["rgb"][1] == r["rgb"][2])
@@ -191,6 +196,7 @@ def main():
     m.add_argument("--ccss", help="spectral correction file for the display's technology")
     m.add_argument("--profile", help="measure through this profile instead of the bare display")
     m.add_argument("--installed", action="store_true", help="measure through the profile already assigned")
+    m.add_argument("--between", action="store_true", help="read greys halfway between the usual steps (for verify only)")
     m.add_argument("--surround", type=float, default=0.0, help="grey level of the rest of the screen, 0..1 (default 0, black)")
     m.add_argument("--size", type=float, default=600, help="patch size in points (default 600)")
     m.add_argument("--note", help="free text stored in the file, such as the monitor's mode")
