@@ -43,7 +43,11 @@ var args = Array(CommandLine.arguments.dropFirst())
 func customProfile(of display: CGDirectDisplayID) -> URL? {
     guard let id = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return nil }
     let info = ColorSyncDeviceCopyDeviceInfo(kColorSyncDisplayDeviceClass.takeUnretainedValue(), id)?.takeRetainedValue() as NSDictionary?
-    return (info?["CustomProfiles"] as? NSDictionary)?["1"] as? URL
+    guard let custom = info?["CustomProfiles"] as? NSDictionary else { return nil }
+    // Profiles are stored per display mode; the mode in use is the factory default's.
+    let mode = (info?["FactoryProfiles"] as? NSDictionary)?["DeviceDefaultProfileID"]
+    if let mode = mode, let url = custom[mode] as? URL { return url }
+    return custom.allValues.compactMap { $0 as? URL }.first
 }
 
 if args == ["list"] {

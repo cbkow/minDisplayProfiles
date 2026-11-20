@@ -1,17 +1,15 @@
-import os
+import hashlib
 import unittest
 
 from mindisplayprofiles import colour, icc
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AW = os.path.join(ROOT, "profiles", "AW3225QF")
-
-# name, assumed native white, signal % at full white (R, G, B), peak brightness kept %
+# The four profiles the first prototype script wrote: name, assumed native white,
+# signal % at full white (R, G, B), peak brightness kept %, SHA-1 of the file.
 PROTOTYPES = [
-    ("AW P3 DCI", (0.3140, 0.3510), (97.7, 92.0, 100.0), 86.9),
-    ("AW P3 D60", (0.32168, 0.33767), (94.8, 96.6, 100.0), 92.3),
-    ("AW P3 D60 g25", (0.31976, 0.34100), (95.5, 95.4, 100.0), 90.9),
-    ("AW P3 D60 g50", (0.31784, 0.34434), (96.2, 94.3, 100.0), 89.6),
+    ("AW P3 DCI", (0.3140, 0.3510), (97.7, 92.0, 100.0), 86.9, "3dc9fc8cb2201c9ebfa8ce54abeca0aa175cdb45"),
+    ("AW P3 D60", (0.32168, 0.33767), (94.8, 96.6, 100.0), 92.3, "1a5a5c4f0367d9af8baccfdf6684f7c688bb3a87"),
+    ("AW P3 D60 g25", (0.31976, 0.34100), (95.5, 95.4, 100.0), 90.9, "62fefb4b13df1e70ac8050474810a676daeea022"),
+    ("AW P3 D60 g50", (0.31784, 0.34434), (96.2, 94.3, 100.0), 89.6, "7602c23371e3a34f3884b740c031324c878347b4"),
 ]
 
 
@@ -22,7 +20,7 @@ def build(name, white):
 
 class GainTests(unittest.TestCase):
     def test_kickstart_table(self):
-        for name, white, signal, kept in PROTOTYPES:
+        for name, white, signal, kept, _ in PROTOTYPES:
             gains, Y = colour.white_gains(white)
             for got, want in zip(colour.signal_scales(gains), signal):
                 self.assertAlmostEqual(100 * got, want, delta=0.05, msg=name)
@@ -44,9 +42,8 @@ class GainTests(unittest.TestCase):
 
 class ProfileTests(unittest.TestCase):
     def test_matches_prototype_profiles(self):
-        for name, white, _, _ in PROTOTYPES:
-            with open(os.path.join(AW, name + ".icc"), "rb") as f:
-                self.assertEqual(build(name, white), f.read(), name)
+        for name, white, _, _, digest in PROTOTYPES:
+            self.assertEqual(hashlib.sha1(build(name, white)).hexdigest(), digest, name)
 
     def test_round_trip(self):
         data = build("Round trip", (0.318, 0.344))
