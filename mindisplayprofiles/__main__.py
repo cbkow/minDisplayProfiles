@@ -21,14 +21,18 @@ def list_displays():
 
 
 def reset_profile_list():
-    """Drop macOS's cached profile list so System Settings sees the change.
+    """Make macOS rebuild its list of installed profiles.
 
+    The per-user ColorSync agent holds the list and does not notice new files.
+    Removing its cache file is not enough on its own: the agent has to be
+    killed (launchd starts it again on demand) before it rescans the folders.
     Apps that are already open still need to be quit and reopened.
     """
     cache_dir = subprocess.run(["getconf", "DARWIN_USER_CACHE_DIR"], stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
     cache = os.path.join(cache_dir, "com.apple.colorsync.profiles.%d" % os.getuid())
     if cache_dir and os.path.exists(cache):
         os.remove(cache)
+    subprocess.run(["killall", "-KILL", "colorsync.useragent"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def displays(args):
@@ -46,7 +50,7 @@ def install(args):
     if os.path.abspath(args.profile) != target:
         shutil.copyfile(args.profile, target)
     reset_profile_list()
-    print("installed", target)
+    print("installed %s (quit and reopen System Settings and other apps to see it listed)" % target)
     if args.display is not None:
         subprocess.run(["swift", HELPER, str(args.display), "--assign", target], check=True)
 
