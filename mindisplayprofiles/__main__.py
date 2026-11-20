@@ -177,6 +177,23 @@ def retarget(args):
     print("wrote", out)
 
 
+def tag(args):
+    """Copy the display-identity tag from a display's factory profile."""
+    with open(args.like, "rb") as f:
+        factory = f.read()
+    identity = {sig: factory[off:off + size] for sig, off, size in icc.read_tags(factory) if sig == b"mmod"}
+    if not identity:
+        sys.exit("%s has no display identity (mmod) tag" % args.like)
+    for path in args.profiles:
+        with open(path, "rb") as f:
+            data = f.read()
+        tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
+        curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
+        with open(path, "wb") as f:
+            f.write(icc.build_profile(icc.read_mluc(tags[b"desc"]), curves, base=data, extra=identity))
+        print("tagged", path)
+
+
 def verify(args):
     with open(args.measurement) as f:
         readings = json.load(f)["readings"]
@@ -240,6 +257,11 @@ def main():
     t.add_argument("--name", required=True, help="name for the new profile")
     t.add_argument("-o", "--output", help="output path (default: <name>.icc)")
     t.set_defaults(func=retarget)
+
+    g = sub.add_parser("tag", help="mark profiles as belonging to one display, so macOS lists them under it")
+    g.add_argument("profiles", nargs="+", help="profiles to tag in place")
+    g.add_argument("--like", required=True, help="that display's factory profile, from /Library/ColorSync/Profiles/Displays")
+    g.set_defaults(func=tag)
 
     v = sub.add_parser("verify", help="compare a measurement taken through a profile with the target")
     v.add_argument("measurement", help="file written by 'measure --profile' or 'measure --installed'")

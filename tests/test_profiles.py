@@ -65,6 +65,22 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(red[0], 0)
         self.assertLess(red[-1], 65535)
 
+    def test_extra_tags_are_added_once_and_curves_survive(self):
+        gains, _ = colour.white_gains((0.318, 0.344))
+        curves = icc.scale_curves(colour.signal_scales(gains))
+        plain = icc.build_profile("Tagged", curves)
+        identity = {b"mmod": b"mmod" + bytes(36)}
+        tagged = icc.build_profile("Tagged", curves, base=plain, extra=identity)
+        again = icc.build_profile("Tagged", curves, base=tagged, extra=identity)
+        self.assertEqual(tagged, again)
+        names = [sig for sig, _, _ in icc.read_tags(tagged)]
+        self.assertEqual(names.count(b"mmod"), 1)
+        self.assertEqual(names.count(b"vcgt"), 1)
+        before = {sig: plain[off:off + size] for sig, off, size in icc.read_tags(plain)}
+        after = {sig: tagged[off:off + size] for sig, off, size in icc.read_tags(tagged)}
+        for sig in before:
+            self.assertEqual(before[sig], after[sig], sig)
+
     def test_rebuilding_replaces_vcgt(self):
         once = build("Twice", (0.318, 0.344))
         gains, _ = colour.white_gains((0.318, 0.344))

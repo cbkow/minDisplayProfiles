@@ -46,25 +46,30 @@ def scale_curves(scales, entries=VCGT_ENTRIES):
     return [[i / (entries - 1) * k for i in range(entries)] for k in scales]
 
 
-def build_profile(name, curves, base=None):
+def build_profile(name, curves, base=None, extra=None):
     """Copy the base profile, rename it, and set its vcgt tag.
 
     Tag data shared between tags in the base (the three TRCs in Display P3)
     stays shared. The profile ID is left as zeros: sips rejects an MD5
     computed per the ICC spec, and Apple's own Display P3.icc has none.
+
+    extra maps tag signatures to raw tag data to add or replace, such as the
+    'mmod' tag that ties a profile to one display.
     """
     if base is None:
         with open(DISPLAY_P3, "rb") as f:
             base = f.read()
     tags = []  # (signature, sharing key, data)
     for sig, off, size in read_tags(base):
-        if sig == b"vcgt":
+        if sig == b"vcgt" or (extra and sig in extra):
             continue
         if sig == b"desc":
             tags.append((sig, "desc", mluc(name)))
         else:
             tags.append((sig, (off, size), base[off:off + size]))
     tags.append((b"vcgt", "vcgt", vcgt_table(curves)))
+    for sig, data in sorted((extra or {}).items()):
+        tags.append((sig, sig, data))
 
     start = 132 + 12 * len(tags)
     body = b""
