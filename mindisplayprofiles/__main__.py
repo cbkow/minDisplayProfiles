@@ -164,6 +164,19 @@ def refine(args):
     print("wrote", out)
 
 
+def retarget(args):
+    with open(args.native) as f:
+        native = json.load(f)["readings"]
+    with open(args.profile, "rb") as f:
+        data = f.read()
+    tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
+    curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
+    old = tuple(args.from_white) if args.from_white else colour.D65
+    out = args.output or args.name + ".icc"
+    write_profile(out, args.name, calibrate.retarget(curves, native, old, tuple(args.to_white)))
+    print("wrote", out)
+
+
 def verify(args):
     with open(args.measurement) as f:
         readings = json.load(f)["readings"]
@@ -218,6 +231,15 @@ def main():
     r.add_argument("-o", "--output", help="output path (default: overwrite the profile)")
     add_target(r)
     r.set_defaults(func=refine)
+
+    t = sub.add_parser("retarget", help="copy a profile, moving its white to a new target (no new measurement)")
+    t.add_argument("native", help="the native measurement the profile was built from")
+    t.add_argument("--profile", required=True, help="the finished profile to start from")
+    t.add_argument("--from-white", nargs=2, type=float, metavar=("X", "Y"), help="the white it was built for (default D65)")
+    t.add_argument("--to-white", nargs=2, type=float, required=True, metavar=("X", "Y"), help="the new target white")
+    t.add_argument("--name", required=True, help="name for the new profile")
+    t.add_argument("-o", "--output", help="output path (default: <name>.icc)")
+    t.set_defaults(func=retarget)
 
     v = sub.add_parser("verify", help="compare a measurement taken through a profile with the target")
     v.add_argument("measurement", help="file written by 'measure --profile' or 'measure --installed'")

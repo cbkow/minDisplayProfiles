@@ -81,6 +81,19 @@ class CalibrateTests(unittest.TestCase):
             self.assertAlmostEqual(dx, 0.0, delta=0.0005, msg=level)
             self.assertAlmostEqual(dy, 0.0, delta=0.0005, msg=level)
 
+    def test_retarget_moves_white_and_keeps_tone(self):
+        curves, _ = calibrate.curves_from_measurement(NATIVE)
+        target = (0.3067, 0.3180)
+        moved = calibrate.retarget(curves, NATIVE, colour.D65, target)
+        white = through(moved, (1, 1, 1))
+        for v in (0.1, 0.3, 0.5, 0.8, 1.0):
+            got = through(moved, (v, v, v))
+            self.assertAlmostEqual(got["x"], target[0], delta=0.001, msg=v)
+            self.assertAlmostEqual(got["y"], target[1], delta=0.001, msg=v)
+            self.assertAlmostEqual(got["Y"] / white["Y"] / calibrate.srgb_eotf(v), 1.0, delta=0.01, msg=v)
+        for old, new in zip(curves, moved):
+            self.assertLessEqual(new[-1], old[-1])
+
     def test_curves_are_monotonic_and_in_range(self):
         curves, _ = calibrate.curves_from_measurement(NATIVE)
         for curve in curves:

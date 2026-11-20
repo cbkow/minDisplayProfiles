@@ -149,6 +149,22 @@ def refine(curves, native, through, target_white=colour.D65, tone="srgb"):
     return out
 
 
+def retarget(curves, native, old_white, new_white, gamma=2.2):
+    """Move finished curves from one target white to another without re-measuring.
+
+    Each channel is scaled by the change in its linear gain, treating the
+    display as a power law. Good for small moves; refine afterwards for accuracy.
+    """
+    M, _, _ = display_model(native)
+    Minv = colour.inv(M)
+    old = colour.mul(Minv, colour.xy_to_XYZ(*old_white))
+    new = colour.mul(Minv, colour.xy_to_XYZ(*new_white))
+    ratio = [n / o for n, o in zip(new, old)]
+    # Only ever turn channels down, so nothing is pushed past its present peak.
+    scale = [(r / max(ratio)) ** (1 / gamma) for r in ratio]
+    return [[v * k for v in curve] for curve, k in zip(curves, scale)]
+
+
 def check(readings, target_white=colour.D65, tone="srgb"):
     """Compare grey readings taken through a profile with the target.
 
