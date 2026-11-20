@@ -1,5 +1,7 @@
 # minDisplayProfiles: kickstart
 
+> Historical note: this is the original handover from before the repo existed. Several things in it were later measured and turned out differently. See `README.md` for how the tool works now.
+
 This document hands a prototype over to a fresh session. It records what the project is for, what has been built and tested so far, what is known versus assumed, and what to do next. Nothing in this repo exists yet apart from this file.
 
 ## What this project is
