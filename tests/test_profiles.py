@@ -1,0 +1,76 @@
+import os
+import unittest
+
+from mindisplayprofiles import colour, icc
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AW = os.path.join(ROOT, "profiles", "AW3225QF")
+
+# name, assumed native white, signal % at full white (R, G, B), peak brightness kept %
+PROTOTYPES = [
+    ("AW P3 DCI", (0.3140, 0.3510), (97.7, 92.0, 100.0), 86.9),
+    ("AW P3 D60", (0.32168, 0.33767), (94.8, 96.6, 100.0), 92.3),
+    ("AW P3 D60 g25", (0.31976, 0.34100), (95.5, 95.4, 100.0), 90.9),
+    ("AW P3 D60 g50", (0.31784, 0.34434), (96.2, 94.3, 100.0), 89.6),
+]
+
+
+def build(name, white):
+    gains, _ = colour.white_gains(white)
+    return icc.build_profile(name, icc.scale_curves(colour.signal_scales(gains)))
+
+
+class GainTests(unittest.TestCase):
+    def test_kickstart_table(self):
+        for name, white, signal, kept in PROTOTYPES:
+            gains, Y = colour.white_gains(white)
+            for got, want in zip(colour.signal_scales(gains), signal):
+                self.assertAlmostEqual(100 * got, want, delta=0.05, msg=name)
+            self.assertAlmostEqual(100 * Y, kept, delta=0.05, msg=name)
+
+    def test_d65_needs_no_correction(self):
+        gains, Y = colour.white_gains(colour.D65)
+        for g in gains:
+            self.assertAlmostEqual(g, 1.0)
+        self.assertAlmostEqual(Y, 1.0)
+
+    def test_gains_land_on_target(self):
+        white = (0.318, 0.344)
+        gains, _ = colour.white_gains(white)
+        X, Y, Z = colour.mul(colour.rgb_to_xyz_matrix(white), gains)
+        self.assertAlmostEqual(X / (X + Y + Z), colour.D65[0])
+        self.assertAlmostEqual(Y / (X + Y + Z), colour.D65[1])
+
+
+class ProfileTests(unittest.TestCase):
+    def test_matches_prototype_profiles(self):
+        for name, white, _, _ in PROTOTYPES:
+            with open(os.path.join(AW, name + ".icc"), "rb") as f:
+                self.assertEqual(build(name, white), f.read(), name)
+
+    def test_round_trip(self):
+        data = build("Round trip", (0.318, 0.344))
+        with open(icc.DISPLAY_P3, "rb") as f:
+            base = f.read()
+        tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
+        self.assertEqual(len(data) % 4, 0)
+        self.assertEqual(int.from_bytes(data[:4], "big"), len(data))
+        self.assertEqual(icc.read_mluc(tags[b"desc"]), "Round trip")
+        for sig, off, size in icc.read_tags(base):
+            if sig != b"desc":
+                self.assertEqual(tags[sig], base[off:off + size], sig)
+        red, green, blue = icc.read_vcgt(tags[b"vcgt"])
+        self.assertEqual(len(blue), 256)
+        self.assertEqual(blue, [i * 257 for i in range(256)])
+        self.assertEqual(red[0], 0)
+        self.assertLess(red[-1], 65535)
+
+    def test_rebuilding_replaces_vcgt(self):
+        once = build("Twice", (0.318, 0.344))
+        gains, _ = colour.white_gains((0.318, 0.344))
+        curves = icc.scale_curves(colour.signal_scales(gains))
+        self.assertEqual(icc.build_profile("Twice", curves, base=once), once)
+
+
+if __name__ == "__main__":
+    unittest.main()

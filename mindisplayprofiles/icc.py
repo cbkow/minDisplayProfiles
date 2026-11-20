@@ -1,0 +1,84 @@
+"""Just enough ICC reading and writing to add a name and a vcgt tag."""
+
+import struct
+
+DISPLAY_P3 = "/System/Library/ColorSync/Profiles/Display P3.icc"
+VCGT_ENTRIES = 256
+
+
+def read_tags(data):
+    """Return the tag table as a list of (signature, offset, size)."""
+    n = struct.unpack(">I", data[128:132])[0]
+    return [struct.unpack(">4sII", data[132 + 12 * k:144 + 12 * k]) for k in range(n)]
+
+
+def mluc(text):
+    """A multi-localised string tag holding one en-US record."""
+    t = text.encode("utf-16-be")
+    return b"mluc" + b"\0" * 4 + struct.pack(">II", 1, 12) + b"enUS" + struct.pack(">II", len(t), 28) + t
+
+
+def read_mluc(tag):
+    """The first record's text from an mluc tag."""
+    length, offset = struct.unpack(">II", tag[20:28])
+    return tag[offset:offset + length].decode("utf-16-be")
+
+
+def vcgt_table(curves):
+    """A vcgt tag from three lists of floats in 0..1 (red, green, blue)."""
+    out = b"vcgt" + b"\0" * 4 + struct.pack(">IHHH", 0, 3, len(curves[0]), 2)
+    for curve in curves:
+        out += b"".join(struct.pack(">H", round(min(1.0, max(0.0, v)) * 65535)) for v in curve)
+    return out
+
+
+def read_vcgt(tag):
+    """Three lists of uint16 values from a table-type vcgt tag."""
+    kind, channels, count, size = struct.unpack(">IHHH", tag[8:18])
+    if kind != 0 or size != 2:
+        raise ValueError("only 16-bit table vcgt tags are supported")
+    values = struct.unpack(">%dH" % (channels * count), tag[18:18 + 2 * channels * count])
+    return [list(values[c * count:(c + 1) * count]) for c in range(channels)]
+
+
+def scale_curves(scales, entries=VCGT_ENTRIES):
+    """Straight-line curves: out = in * scale, one per channel."""
+    return [[i / (entries - 1) * k for i in range(entries)] for k in scales]
+
+
+def build_profile(name, curves, base=None):
+    """Copy the base profile, rename it, and set its vcgt tag.
+
+    Tag data shared between tags in the base (the three TRCs in Display P3)
+    stays shared. The profile ID is left as zeros: sips rejects an MD5
+    computed per the ICC spec, and Apple's own Display P3.icc has none.
+    """
+    if base is None:
+        with open(DISPLAY_P3, "rb") as f:
+            base = f.read()
+    tags = []  # (signature, sharing key, data)
+    for sig, off, size in read_tags(base):
+        if sig == b"vcgt":
+            continue
+        if sig == b"desc":
+            tags.append((sig, "desc", mluc(name)))
+        else:
+            tags.append((sig, (off, size), base[off:off + size]))
+    tags.append((b"vcgt", "vcgt", vcgt_table(curves)))
+
+    start = 132 + 12 * len(tags)
+    body = b""
+    where = {}
+    table = b""
+    for sig, key, data in tags:
+        if key not in where:
+            body += b"\0" * (-(start + len(body)) % 4)
+            where[key] = (start + len(body), len(data))
+            body += data
+        table += struct.pack(">4sII", sig, *where[key])
+    body += b"\0" * (-(start + len(body)) % 4)
+
+    header = bytearray(base[:128])
+    header[84:100] = b"\0" * 16
+    out = bytes(header) + struct.pack(">I", len(tags)) + table + body
+    return struct.pack(">I", len(out)) + out[4:]

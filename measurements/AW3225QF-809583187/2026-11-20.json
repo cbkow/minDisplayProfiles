@@ -1,0 +1,36 @@
+{
+  "display": {"model": "AW3225QF", "vendor": 4268, "product": 41542, "serial": 809583187},
+  "monitor_mode": "Creator, colour space DCI-P3, gamma 2.2, SDR",
+  "instrument": "X-Rite i1Display3 (i1 Display Pro), ArgyllCMS 3.5.0 spotread -y n",
+  "correction": "none: no QD-OLED spectral correction applied, so absolute chromaticity is provisional",
+  "patch": "600 pt square, centred, black surround",
+  "native": {
+    "profile": "Display P3.icc (no vcgt)",
+    "readings": [
+      {"rgb": [1, 1, 1], "Y": 176.0676, "x": 0.31479, "y": 0.35518},
+      {"rgb": [1, 0, 0], "Y": 37.6658, "x": 0.67133, "y": 0.32522},
+      {"rgb": [0, 1, 0], "Y": 127.0686, "x": 0.26747, "y": 0.68184},
+      {"rgb": [0, 0, 1], "Y": 11.8268, "x": 0.14783, "y": 0.06037},
+      {"rgb": [0.5, 0.5, 0.5], "Y": 39.4062, "x": 0.31623, "y": 0.35468}
+    ]
+  },
+  "installed_g50": {
+    "profile": "AW P3 D60 g50.icc",
+    "readings": [
+      {"rgb": [1, 1, 1], "Y": 157.4126, "x": 0.31024, "y": 0.33971}
+    ]
+  },
+  "measured_correction": {
+    "profile": "built with --white 0.31479 0.35518 --primaries 0.67133 0.32522 0.26747 0.68184 0.14783 0.06037 (signal scales 0.9698, 0.9044, 1.0)",
+    "readings": [
+      {"rgb": [1, 1, 1], "Y": 149.0635, "x": 0.31279, "y": 0.32837},
+      {"rgb": [0.75, 0.75, 0.75], "Y": 80.5361, "x": 0.31361, "y": 0.32930},
+      {"rgb": [0.5, 0.5, 0.5], "Y": 33.3626, "x": 0.31426, "y": 0.32835},
+      {"rgb": [0.25, 0.25, 0.25], "Y": 7.5302, "x": 0.31603, "y": 0.32901},
+      {"rgb": [0.1, 0.1, 0.1], "Y": 1.0272, "x": 0.32055, "y": 0.32671},
+      {"rgb": [1, 0, 0], "Y": 35.4344, "x": 0.67135, "y": 0.32520},
+      {"rgb": [0, 1, 0], "Y": 102.0946, "x": 0.26765, "y": 0.68172},
+      {"rgb": [0, 0, 1], "Y": 11.8285, "x": 0.14786, "y": 0.06035}
+    ]
+  }
+}

@@ -1,0 +1,191 @@
+// Show colour patches on one display and read each with ArgyllCMS spotread.
+//
+//   swift tools/measure.swift <display-id> [--native | --profile file.icc] [--size points] R,G,B [R,G,B ...]
+//   swift tools/measure.swift <display-id> --restore
+//
+// Patch values are 0..1 in the display's own colour space, so macOS passes
+// them through unconverted. Prints one JSON object per patch.
+//
+// --native assigns plain Display P3 (no vcgt curve) to the display for the
+// run; --profile assigns the given profile, to try a correction. Either way
+// the display's original profile is assigned again at the end.
+//
+// The gamma table is never set directly. On macOS 27.2 a table set with
+// CGSetDisplayTransferBy* was left as all zeros (a black screen) when the
+// process exited, and CGDisplayRestoreColorSyncSettings did not bring it
+// back; assigning the profile again did. --restore does exactly that, for
+// recovering a display by hand.
+
+import AppKit
+import ColorSync
+import CoreGraphics
+import Foundation
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write((message + "\n").data(using: .utf8)!)
+    exit(1)
+}
+
+let usage = "usage: measure.swift <display-id> [--native | --profile file.icc | --restore] [--size points] R,G,B ..."
+var args = Array(CommandLine.arguments.dropFirst())
+guard !args.isEmpty, let displayID = UInt32(args.removeFirst()) else { fail(usage) }
+var temporary: URL? = nil
+var restoreOnly = false
+var size: CGFloat = 600
+var patches: [[CGFloat]] = []
+while !args.isEmpty {
+    let a = args.removeFirst()
+    if a == "--native" {
+        temporary = URL(fileURLWithPath: "/System/Library/ColorSync/Profiles/Display P3.icc")
+    } else if a == "--profile", !args.isEmpty {
+        temporary = URL(fileURLWithPath: args.removeFirst()).standardizedFileURL
+    } else if a == "--restore" {
+        restoreOnly = true
+    } else if a == "--size", !args.isEmpty, let s = Double(args.removeFirst()) {
+        size = CGFloat(s)
+    } else {
+        let v = a.split(separator: ",").compactMap { Double($0) }.map { CGFloat($0) }
+        if v.count != 3 { fail("bad patch: \(a)") }
+        patches.append(v)
+    }
+}
+
+// MARK: profile assignment
+
+let deviceClass = kColorSyncDisplayDeviceClass.takeUnretainedValue()
+guard let deviceID = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue() else {
+    fail("display \(displayID) not found")
+}
+
+func assignedProfile() -> URL? {
+    let info = ColorSyncDeviceCopyDeviceInfo(deviceClass, deviceID)?.takeRetainedValue() as NSDictionary?
+    return (info?["CustomProfiles"] as? NSDictionary)?["1"] as? URL
+}
+
+/// Assign a profile to the display, or nil to go back to its factory profile.
+func assign(_ url: URL?) {
+    let value: Any = url ?? kCFNull!
+    let settings: [CFString: Any] = [
+        kColorSyncDeviceDefaultProfileID.takeUnretainedValue(): value,
+        kColorSyncProfileUserScope.takeUnretainedValue(): kCFPreferencesCurrentUser,
+    ]
+    if !ColorSyncDeviceSetCustomProfiles(deviceClass, deviceID, settings as CFDictionary) {
+        fail("could not assign \(url?.path ?? "factory profile") to display \(displayID)")
+    }
+}
+
+func tableIsBlack() -> Bool {
+    var r = [CGGammaValue](repeating: 0, count: 256), g = r, b = r
+    var n: UInt32 = 0
+    CGGetDisplayTransferByTable(displayID, 256, &r, &g, &b, &n)
+    return n > 0 && r[Int(n) - 1] == 0 && g[Int(n) - 1] == 0 && b[Int(n) - 1] == 0
+}
+
+let original = assignedProfile()
+
+if restoreOnly {
+    assign(original)
+    Thread.sleep(forTimeInterval: 1.5)
+    print("assigned \(original?.lastPathComponent ?? "factory profile"); gamma table \(tableIsBlack() ? "is still all zeros" : "is loaded")")
+    exit(tableIsBlack() ? 1 : 0)
+}
+if patches.isEmpty { fail(usage) }
+
+func finish(_ code: Int32) -> Never {
+    if temporary != nil {
+        assign(original)
+        Thread.sleep(forTimeInterval: 1.0)
+    }
+    exit(code)
+}
+
+signal(SIGINT, SIG_IGN)
+signal(SIGTERM, SIG_IGN)
+let signals = [SIGINT, SIGTERM].map { number -> DispatchSourceSignal in
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { finish(130) }
+    source.resume()
+    return source
+}
+
+if let t = temporary {
+    assign(t)
+    RunLoop.current.run(until: Date().addingTimeInterval(2.0))  // let the screen pick up the new profile
+}
+if tableIsBlack() {
+    assign(temporary ?? original)
+    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    if tableIsBlack() { finish(1) }
+}
+
+// MARK: patches
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+
+guard let screen = NSScreen.screens.first(where: {
+    ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
+}), let space = screen.colorSpace else {
+    FileHandle.standardError.write("display \(displayID) has no screen\n".data(using: .utf8)!)
+    finish(1)
+}
+
+func colour(_ v: [CGFloat]) -> NSColor {
+    return NSColor(colorSpace: space, components: [v[0], v[1], v[2], 1], count: 4)
+}
+
+// Black backdrop keeps the average picture level constant between patches.
+let backdrop = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+backdrop.level = .screenSaver
+backdrop.backgroundColor = colour([0, 0, 0])
+backdrop.ignoresMouseEvents = true
+backdrop.orderFrontRegardless()
+
+let f = screen.frame
+let rect = NSRect(x: f.midX - size / 2, y: f.midY - size / 2, width: size, height: size)
+let patch = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+patch.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+patch.colorSpace = space
+patch.backgroundColor = colour([0, 0, 0])
+patch.ignoresMouseEvents = true
+patch.orderFrontRegardless()
+
+func spotread() -> (Y: Double, x: Double, y: Double)? {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    p.arguments = ["spotread", "-x", "-y", "n", "-O"]
+    p.standardInput = FileHandle.nullDevice
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = pipe
+    do { try p.run() } catch { return nil }
+    let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 45, execute: killer)
+    let text = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    p.waitUntilExit()
+    killer.cancel()
+    guard let r = text.range(of: "Yxy: ") else { return nil }
+    let n = text[r.upperBound...].split(whereSeparator: { " \n\r".contains($0) }).prefix(3).compactMap { Double($0) }
+    return n.count == 3 ? (n[0], n[1], n[2]) : nil
+}
+
+DispatchQueue.global().async {
+    var failed = false
+    for v in patches {
+        DispatchQueue.main.sync {
+            patch.backgroundColor = colour(v)
+            patch.display()
+        }
+        Thread.sleep(forTimeInterval: 2.0)  // let the panel settle
+        let rgb = v.map { String(format: "%.5f", Double($0)) }.joined(separator: ", ")
+        if let m = spotread() {
+            print(String(format: "{\"rgb\": [%@], \"Y\": %.4f, \"x\": %.5f, \"y\": %.5f}", rgb, m.Y, m.x, m.y))
+        } else {
+            print("{\"rgb\": [\(rgb)], \"error\": \"no reading\"}")
+            failed = true
+        }
+        fflush(stdout)
+    }
+    finish(failed ? 1 : 0)
+}
+app.run()
