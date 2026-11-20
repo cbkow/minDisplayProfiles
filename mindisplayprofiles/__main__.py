@@ -55,6 +55,15 @@ def install(args):
         subprocess.run(["swift", HELPER, str(args.display), "--assign", target], check=True)
 
 
+def assign(args):
+    """Switch a display to an installed profile, leaving the profile list alone."""
+    name = args.name if args.name.endswith(".icc") else args.name + ".icc"
+    target = os.path.join(INSTALL_DIR, os.path.basename(name))
+    if not os.path.exists(target):
+        sys.exit("not installed: %s" % target)
+    subprocess.run(["swift", HELPER, str(args.display), "--assign", target], check=True)
+
+
 def uninstall(args):
     name = args.name if args.name.endswith(".icc") else args.name + ".icc"
     target = os.path.join(INSTALL_DIR, os.path.basename(name))
@@ -275,6 +284,11 @@ def main():
     i.add_argument("profile", help="the .icc file to install")
     i.add_argument("--display", type=int, help="also make it this display's profile")
     i.set_defaults(func=install)
+
+    a = sub.add_parser("assign", help="switch a display to a profile that is already installed")
+    a.add_argument("name", help="profile file name, with or without .icc")
+    a.add_argument("--display", type=int, required=True, help="CoreGraphics display ID")
+    a.set_defaults(func=assign)
 
     u = sub.add_parser("uninstall", help="remove a profile from ~/Library/ColorSync/Profiles")
     u.add_argument("name", help="profile file name, with or without .icc")
