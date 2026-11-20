@@ -78,6 +78,18 @@ class ProfileTests(unittest.TestCase):
         for sig in before:
             self.assertEqual(before[sig], after[sig], sig)
 
+    def test_version_2_base_gets_a_version_2_name(self):
+        gains, _ = colour.white_gains((0.318, 0.344))
+        curves = icc.scale_curves(colour.signal_scales(gains))
+        v4 = icc.build_profile("Old style", curves)
+        v2_base = v4[:8] + bytes([2, 0x10, 0, 0]) + v4[12:]
+        built = icc.build_profile("Old style", curves, base=v2_base)
+        tags = {sig: built[off:off + size] for sig, off, size in icc.read_tags(built)}
+        self.assertEqual(tags[b"desc"][:4], b"desc")
+        self.assertEqual(icc.read_name(tags[b"desc"]), "Old style")
+        v4_tags = {sig: v4[off:off + size] for sig, off, size in icc.read_tags(v4)}
+        self.assertEqual(icc.read_name(v4_tags[b"desc"]), "Old style")
+
     def test_rebuilding_replaces_vcgt(self):
         once = build("Twice", (0.318, 0.344))
         gains, _ = colour.white_gains((0.318, 0.344))

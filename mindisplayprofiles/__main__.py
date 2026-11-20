@@ -77,9 +77,10 @@ def uninstall(args):
     print("removed", target)
 
 
-def write_profile(path, name, curves):
+def write_profile(path, name, curves, base=None):
+    """Write a profile; base is the profile whose description to keep (default Display P3)."""
     with open(path, "wb") as f:
-        f.write(icc.build_profile(name, curves))
+        f.write(icc.build_profile(name, curves, base=base))
 
 
 def build(args):
@@ -165,7 +166,11 @@ def calibrate_command(args):
     measurement = load(args.measurement)
     curves, info = calibrate.curves_from_measurement(measurement["readings"], target_of(args, measurement), args.tone)
     out = args.output or args.name + ".icc"
-    write_profile(out, args.name, curves)
+    base = None
+    if args.base:
+        with open(args.base, "rb") as f:
+            base = f.read()
+    write_profile(out, args.name, curves, base)
     print("%s | native white x %.4f y %.4f at %.1f cd/m2 | linear gains R %.4f G %.4f B %.4f | peak brightness kept %.1f%%"
           % (out, info["native_white"][0], info["native_white"][1], info["native_peak"], *info["gains"], 100 * info["kept"]))
 
@@ -179,9 +184,9 @@ def refine(args):
         data = f.read()
     tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
     curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
-    name = args.name or icc.read_mluc(tags[b"desc"])
+    name = args.name or icc.read_name(tags[b"desc"])
     out = args.output or args.profile
-    write_profile(out, name, calibrate.refine(curves, native["readings"], through["readings"], target_of(args, through), args.tone))
+    write_profile(out, name, calibrate.refine(curves, native["readings"], through["readings"], target_of(args, through), args.tone), base=data)
     print("wrote", out)
 
 
@@ -194,7 +199,7 @@ def retarget(args):
     curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
     old = tuple(args.from_white) if args.from_white else colour.D65
     out = args.output or args.name + ".icc"
-    write_profile(out, args.name, calibrate.retarget(curves, native, old, tuple(args.to_white)))
+    write_profile(out, args.name, calibrate.retarget(curves, native, old, tuple(args.to_white)), base=data)
     print("wrote", out)
 
 
@@ -211,7 +216,7 @@ def tag(args):
         tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
         curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
         with open(path, "wb") as f:
-            f.write(icc.build_profile(icc.read_mluc(tags[b"desc"]), curves, base=data, extra=identity))
+            f.write(icc.build_profile(icc.read_name(tags[b"desc"]), curves, base=data, extra=identity))
         print("tagged", path)
 
 
@@ -262,6 +267,8 @@ def main():
     c.add_argument("measurement", help="file written by 'measure' without --profile or --installed")
     c.add_argument("--name", required=True, help="profile name shown in System Settings")
     c.add_argument("-o", "--output", help="output path (default: <name>.icc)")
+    c.add_argument("--base", help="profile whose colour description to keep (default: Display P3); "
+                                  "in HDR use the display's factory profile")
     add_target(c)
     c.set_defaults(func=calibrate_command)
 

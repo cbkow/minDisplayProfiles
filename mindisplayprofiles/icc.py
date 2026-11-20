@@ -24,6 +24,20 @@ def read_mluc(tag):
     return tag[offset:offset + length].decode("utf-16-be")
 
 
+def text_description(text):
+    """The ICC version 2 form of a profile name (ASCII only)."""
+    t = text.encode("ascii", "replace") + b"\0"
+    return b"desc" + b"\0" * 4 + struct.pack(">I", len(t)) + t + b"\0" * (4 + 4 + 2 + 1 + 67)
+
+
+def read_name(tag):
+    """A profile's name from its desc tag, whichever ICC version wrote it."""
+    if tag[:4] == b"mluc":
+        return read_mluc(tag)
+    count = struct.unpack(">I", tag[8:12])[0]
+    return tag[12:12 + count].rstrip(b"\0").decode("ascii", "replace")
+
+
 def vcgt_table(curves):
     """A vcgt tag from three lists of floats in 0..1 (red, green, blue)."""
     out = b"vcgt" + b"\0" * 4 + struct.pack(">IHHH", 0, 3, len(curves[0]), 2)
@@ -64,7 +78,8 @@ def build_profile(name, curves, base=None, extra=None):
         if sig == b"vcgt" or (extra and sig in extra):
             continue
         if sig == b"desc":
-            tags.append((sig, "desc", mluc(name)))
+            # Version 2 profiles (such as macOS's factory display profiles) need the older tag type.
+            tags.append((sig, "desc", mluc(name) if base[8] >= 4 else text_description(name)))
         else:
             tags.append((sig, (off, size), base[off:off + size]))
     tags.append((b"vcgt", "vcgt", vcgt_table(curves)))
