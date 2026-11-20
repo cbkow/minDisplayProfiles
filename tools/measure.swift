@@ -1,20 +1,27 @@
 // Show colour patches on one display and read each with ArgyllCMS spotread.
 //
-//   swift tools/measure.swift <display-id> [--native | --profile file.icc] [--size points] R,G,B [R,G,B ...]
+//   swift tools/measure.swift <display-id> [--native | --profile file.icc] [--ccss file.ccss] [--size points] R,G,B [R,G,B ...]
 //   swift tools/measure.swift <display-id> --restore
+//   swift tools/measure.swift <display-id> --assign file.icc
+//   swift tools/measure.swift list
 //
 // Patch values are 0..1 in the display's own colour space, so macOS passes
-// them through unconverted. Prints one JSON object per patch.
+// them through unconverted. Prints one JSON object describing the display,
+// then one per patch.
 //
 // --native assigns plain Display P3 (no vcgt curve) to the display for the
 // run; --profile assigns the given profile, to try a correction. Either way
-// the display's original profile is assigned again at the end.
+// the display's original profile is assigned again at the end. --ccss passes a
+// spectral correction for the display's technology to spotread.
 //
 // The gamma table is never set directly. On macOS 27.2 a table set with
 // CGSetDisplayTransferBy* was left as all zeros (a black screen) when the
 // process exited, and CGDisplayRestoreColorSyncSettings did not bring it
 // back; assigning the profile again did. --restore does exactly that, for
 // recovering a display by hand.
+//
+// --assign makes a profile the display's profile and leaves it that way.
+// list prints one JSON object per display, with its assigned profile.
 
 import AppKit
 import ColorSync
@@ -26,11 +33,33 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-let usage = "usage: measure.swift <display-id> [--native | --profile file.icc | --restore] [--size points] R,G,B ..."
+let usage = "usage: measure.swift list | <display-id> [--native | --profile file.icc | --restore | --assign file.icc] [--ccss file.ccss] [--size points] R,G,B ..."
 var args = Array(CommandLine.arguments.dropFirst())
+
+func customProfile(of display: CGDirectDisplayID) -> URL? {
+    guard let id = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return nil }
+    let info = ColorSyncDeviceCopyDeviceInfo(kColorSyncDisplayDeviceClass.takeUnretainedValue(), id)?.takeRetainedValue() as NSDictionary?
+    return (info?["CustomProfiles"] as? NSDictionary)?["1"] as? URL
+}
+
+if args == ["list"] {
+    for screen in NSScreen.screens {
+        guard let d = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value else { continue }
+        let item: [String: Any] = [
+            "id": d, "name": screen.localizedName, "vendor": CGDisplayVendorNumber(d),
+            "product": CGDisplayModelNumber(d), "serial": CGDisplaySerialNumber(d),
+            "main": CGDisplayIsMain(d) != 0, "profile": customProfile(of: d)?.path ?? "",
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: item, options: [.sortedKeys])
+        print(String(data: data, encoding: .utf8)!)
+    }
+    exit(0)
+}
 guard !args.isEmpty, let displayID = UInt32(args.removeFirst()) else { fail(usage) }
 var temporary: URL? = nil
 var restoreOnly = false
+var permanent: URL? = nil
+var ccss: String? = nil
 var size: CGFloat = 600
 var patches: [[CGFloat]] = []
 while !args.isEmpty {
@@ -39,6 +68,10 @@ while !args.isEmpty {
         temporary = URL(fileURLWithPath: "/System/Library/ColorSync/Profiles/Display P3.icc")
     } else if a == "--profile", !args.isEmpty {
         temporary = URL(fileURLWithPath: args.removeFirst()).standardizedFileURL
+    } else if a == "--ccss", !args.isEmpty {
+        ccss = args.removeFirst()
+    } else if a == "--assign", !args.isEmpty {
+        permanent = URL(fileURLWithPath: args.removeFirst()).standardizedFileURL
     } else if a == "--restore" {
         restoreOnly = true
     } else if a == "--size", !args.isEmpty, let s = Double(args.removeFirst()) {
@@ -57,13 +90,9 @@ guard let deviceID = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedVa
     fail("display \(displayID) not found")
 }
 
-func assignedProfile() -> URL? {
-    let info = ColorSyncDeviceCopyDeviceInfo(deviceClass, deviceID)?.takeRetainedValue() as NSDictionary?
-    return (info?["CustomProfiles"] as? NSDictionary)?["1"] as? URL
-}
 
 /// Assign a profile to the display, or nil to go back to its factory profile.
-func assign(_ url: URL?) {
+@Sendable func assign(_ url: URL?) {
     let value: Any = url ?? kCFNull!
     let settings: [CFString: Any] = [
         kColorSyncDeviceDefaultProfileID.takeUnretainedValue(): value,
@@ -81,12 +110,14 @@ func tableIsBlack() -> Bool {
     return n > 0 && r[Int(n) - 1] == 0 && g[Int(n) - 1] == 0 && b[Int(n) - 1] == 0
 }
 
-let original = assignedProfile()
+let original = customProfile(of: displayID)
 
-if restoreOnly {
-    assign(original)
+if restoreOnly || permanent != nil {
+    let wanted = permanent ?? original
+    if let p = permanent, !FileManager.default.fileExists(atPath: p.path) { fail("no such profile: \(p.path)") }
+    assign(wanted)
     Thread.sleep(forTimeInterval: 1.5)
-    print("assigned \(original?.lastPathComponent ?? "factory profile"); gamma table \(tableIsBlack() ? "is still all zeros" : "is loaded")")
+    print("assigned \(wanted?.lastPathComponent ?? "factory profile"); gamma table \(tableIsBlack() ? "is still all zeros" : "is loaded")")
     exit(tableIsBlack() ? 1 : 0)
 }
 if patches.isEmpty { fail(usage) }
@@ -130,6 +161,9 @@ guard let screen = NSScreen.screens.first(where: {
     finish(1)
 }
 
+print("{\"display\": {\"id\": \(displayID), \"name\": \"\(screen.localizedName)\", \"vendor\": \(CGDisplayVendorNumber(displayID)), \"product\": \(CGDisplayModelNumber(displayID)), \"serial\": \(CGDisplaySerialNumber(displayID))}}")
+fflush(stdout)
+
 func colour(_ v: [CGFloat]) -> NSColor {
     return NSColor(colorSpace: space, components: [v[0], v[1], v[2], 1], count: 4)
 }
@@ -153,7 +187,7 @@ patch.orderFrontRegardless()
 func spotread() -> (Y: Double, x: Double, y: Double)? {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    p.arguments = ["spotread", "-x", "-y", "n", "-O"]
+    p.arguments = ["spotread", "-x", "-y", "n", "-O"] + (ccss.map { ["-X", $0] } ?? [])
     p.standardInput = FileHandle.nullDevice
     let pipe = Pipe()
     p.standardOutput = pipe
