@@ -15,7 +15,8 @@
 // spectral correction for the display's technology to spotread. --surround
 // sets the grey level (0..1) of the rest of the screen, which is black by
 // default; panels that respond to how much of the screen is lit read
-// differently with it.
+// differently with it. --observer picks the colour-matching functions spotread
+// uses with a .ccss (1931_2 by default; 2015_2, 1964_10 and others).
 //
 // The gamma table is never set directly. On macOS 27.2 a table set with
 // CGSetDisplayTransferBy* was left as all zeros (a black screen) when the
@@ -63,6 +64,7 @@ var temporary: URL? = nil
 var restoreOnly = false
 var permanent: URL? = nil
 var ccss: String? = nil
+var observer: String? = nil
 var size: CGFloat = 600
 var surround: CGFloat = 0
 var patches: [[CGFloat]] = []
@@ -74,6 +76,8 @@ while !args.isEmpty {
         temporary = URL(fileURLWithPath: args.removeFirst()).standardizedFileURL
     } else if a == "--ccss", !args.isEmpty {
         ccss = args.removeFirst()
+    } else if a == "--observer", !args.isEmpty {
+        observer = args.removeFirst()
     } else if a == "--assign", !args.isEmpty {
         permanent = URL(fileURLWithPath: args.removeFirst()).standardizedFileURL
     } else if a == "--restore" {
@@ -194,7 +198,7 @@ patch.orderFrontRegardless()
 func spotread() -> (Y: Double, x: Double, y: Double)? {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    p.arguments = ["spotread", "-x", "-y", "n", "-O"] + (ccss.map { ["-X", $0] } ?? [])
+    p.arguments = ["spotread", "-x", "-y", "n", "-O"] + (ccss.map { ["-X", $0] } ?? []) + (observer.map { ["-Q", $0] } ?? [])
     p.standardInput = FileHandle.nullDevice
     let pipe = Pipe()
     p.standardOutput = pipe
