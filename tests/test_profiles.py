@@ -90,6 +90,15 @@ class ProfileTests(unittest.TestCase):
         v4_tags = {sig: v4[off:off + size] for sig, off, size in icc.read_tags(v4)}
         self.assertEqual(icc.read_name(v4_tags[b"desc"]), "Old style")
 
+    def test_apple_localised_name_is_renamed_too(self):
+        gains, _ = colour.white_gains((0.318, 0.344))
+        curves = icc.scale_curves(colour.signal_scales(gains))
+        base = icc.build_profile("Factory name", curves, extra={b"dscm": icc.mluc("Factory name")})
+        built = icc.build_profile("New name", curves, base=base)
+        tags = {sig: built[off:off + size] for sig, off, size in icc.read_tags(built)}
+        self.assertEqual(icc.read_mluc(tags[b"dscm"]), "New name")
+        self.assertEqual(icc.read_name(tags[b"desc"]), "New name")
+
     def test_rebuilding_replaces_vcgt(self):
         once = build("Twice", (0.318, 0.344))
         gains, _ = colour.white_gains((0.318, 0.344))

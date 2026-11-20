@@ -80,6 +80,9 @@ def build_profile(name, curves, base=None, extra=None):
         if sig == b"desc":
             # Version 2 profiles (such as macOS's factory display profiles) need the older tag type.
             tags.append((sig, "desc", mluc(name) if base[8] >= 4 else text_description(name)))
+        elif sig == b"dscm":
+            # Apple's localised name, which macOS shows in preference to desc.
+            tags.append((sig, "dscm", mluc(name)))
         else:
             tags.append((sig, (off, size), base[off:off + size]))
     tags.append((b"vcgt", "vcgt", vcgt_table(curves)))
