@@ -13,6 +13,12 @@ D65_BY_OBSERVER = {
     "2015_10": (0.31379, 0.33127),
 }
 
+# The white used for QD-OLED panels, in 2015_2 numbers. It was picked by eye
+# on two Dell QD-OLEDs: D65 under 2015_2 still looked green-teal in dark
+# greys, and this white (0.0046 higher in x, 0.0012 higher in y) did not.
+QD_OLED_WHITE = (0.3180, 0.3320)
+QD_OLED_OBSERVER = "2015_2"
+
 
 def inv(m):
     a, b, c, d, e, f, g, h, i = [x for r in m for x in r]

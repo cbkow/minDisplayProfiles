@@ -157,9 +157,16 @@ def load(path):
 
 def target_of(args, measurement):
     """The target white: as given, or D65 under the observer the readings were taken with."""
+    observer = measurement.get("observer", "1931_2")
+    if args.qd_oled:
+        if args.target_white:
+            sys.exit("give --qd-oled or --target-white, not both")
+        if observer != colour.QD_OLED_OBSERVER:
+            sys.exit("--qd-oled needs readings taken with --observer %s (these used %s)" % (colour.QD_OLED_OBSERVER, observer))
+        return colour.QD_OLED_WHITE
     if args.target_white:
         return tuple(args.target_white)
-    return colour.D65_BY_OBSERVER[measurement.get("observer", "1931_2")]
+    return colour.D65_BY_OBSERVER[observer]
 
 
 def calibrate_command(args):
@@ -232,6 +239,9 @@ def verify(args):
 def add_target(parser):
     parser.add_argument("--target-white", nargs=2, type=float, metavar=("X", "Y"),
                         help="target white as xy (default: D65 under the measurement's observer)")
+    parser.add_argument("--qd-oled", action="store_true",
+                        help="aim at the QD-OLED white chosen by eye (x %.4f y %.4f under %s)"
+                             % (colour.QD_OLED_WHITE + (colour.QD_OLED_OBSERVER,)))
     parser.add_argument("--tone", default="srgb", help="target tone curve: srgb (default) or a gamma such as 2.4")
 
 
