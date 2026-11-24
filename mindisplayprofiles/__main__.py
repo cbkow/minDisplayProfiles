@@ -210,6 +210,39 @@ def retarget(args):
     print("wrote", out)
 
 
+def primaries(args):
+    """Describe the display's own primaries in a profile, in place of the base's nominal ones."""
+    measurement = load(args.measurement)
+    if measurement.get("observer", "1931_2") != "1931_2":
+        sys.exit("profiles are defined in CIE 1931 terms; measure with --observer 1931_2 (this file used %s)" % measurement["observer"])
+    if measurement.get("profile") == "native":
+        sys.exit("measure through the finished profile (--profile or --installed), so white is the calibrated white")
+    readings = measurement["readings"]
+
+    def xy(rgb):
+        found = [r for r in readings if list(r["rgb"]) == rgb]
+        if not found:
+            sys.exit("no reading for %s in %s" % (rgb, args.measurement))
+        return (sum(r["x"] for r in found) / len(found), sum(r["y"] for r in found) / len(found))
+
+    white = xy([1.0, 1.0, 1.0])
+    prims = [xy(p) for p in ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0])]
+    colorants, chad = colour.profile_colorants(white, prims)
+    with open(args.profile, "rb") as f:
+        data = f.read()
+    tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
+    if data[8] < 4 or not {b"rXYZ", b"gXYZ", b"bXYZ", b"chad"} <= set(tags):
+        sys.exit("%s is not a version 4 matrix profile with a chad tag" % args.profile)
+    curves = [[v / 65535 for v in channel] for channel in icc.read_vcgt(tags[b"vcgt"])]
+    extra = {b"rXYZ": icc.xyz_tag(colorants[0]), b"gXYZ": icc.xyz_tag(colorants[1]),
+             b"bXYZ": icc.xyz_tag(colorants[2]), b"chad": icc.matrix_tag(chad)}
+    out = args.output or args.name + ".icc"
+    with open(out, "wb") as f:
+        f.write(icc.build_profile(args.name, curves, base=data, extra=extra))
+    print("%s | white x %.4f y %.4f | R %.4f %.4f  G %.4f %.4f  B %.4f %.4f"
+          % ((out,) + white + prims[0] + prims[1] + prims[2]))
+
+
 def tag(args):
     """Copy the display-identity tag from a display's factory profile."""
     with open(args.like, "rb") as f:
@@ -299,6 +332,13 @@ def main():
     t.add_argument("--name", required=True, help="name for the new profile")
     t.add_argument("-o", "--output", help="output path (default: <name>.icc)")
     t.set_defaults(func=retarget)
+
+    p = sub.add_parser("primaries", help="copy a profile, describing the display's measured primaries instead of nominal ones")
+    p.add_argument("measurement", help="a CIE 1931 measurement taken through the profile")
+    p.add_argument("--profile", required=True, help="the finished profile to start from")
+    p.add_argument("--name", required=True, help="name for the new profile")
+    p.add_argument("-o", "--output", help="output path (default: <name>.icc)")
+    p.set_defaults(func=primaries)
 
     g = sub.add_parser("tag", help="mark profiles as belonging to one display, so macOS lists them under it")
     g.add_argument("profiles", nargs="+", help="profiles to tag in place")

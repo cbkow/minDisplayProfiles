@@ -55,6 +55,22 @@ def read_vcgt(tag):
     return [list(values[c * count:(c + 1) * count]) for c in range(channels)]
 
 
+def xyz_tag(xyz):
+    """An XYZ tag (s15Fixed16 numbers)."""
+    return b"XYZ " + b"\0" * 4 + struct.pack(">3i", *[round(v * 65536) for v in xyz])
+
+
+def matrix_tag(m):
+    """A 3x3 s15Fixed16 array tag, as used for chad."""
+    return b"sf32" + b"\0" * 4 + struct.pack(">9i", *[round(v * 65536) for row in m for v in row])
+
+
+def read_fixed(tag):
+    """The numbers in an XYZ or sf32 tag."""
+    n = (len(tag) - 8) // 4
+    return [v / 65536 for v in struct.unpack(">%di" % n, tag[8:8 + 4 * n])]
+
+
 def scale_curves(scales, entries=VCGT_ENTRIES):
     """Straight-line curves: out = in * scale, one per channel."""
     return [[i / (entries - 1) * k for i in range(entries)] for k in scales]

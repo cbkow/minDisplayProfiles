@@ -76,6 +76,7 @@ Measure, refine and install as above. macOS resets the profile when HDR is toggl
 - `assign <name> --display N`: switch a display to an installed profile without touching the profile list.
 - `uninstall <name>`: remove an installed profile (refuses one that is in use).
 - `retarget`: copy a finished profile to a different target white without re-measuring.
+- `primaries <1931 measurement> --profile <finished profile> --name <new name>`: copy a profile, replacing the nominal P3 primaries with the display's measured ones, for a monitor used in its native gamut. The curve is unchanged, so greys and unmanaged apps look the same; colour-managed apps then correct for the real primaries. The measurement must be taken through the finished profile with `--observer 1931_2`.
 - `tag --like <factory profile>`: copy a display's identity tag into a profile so macOS lists it under that display.
 - `measure --between`: read greys halfway between the calibration steps, as an independent check.
 - `measure --surround 0.5`: use a grey surround instead of black.
@@ -97,8 +98,15 @@ Measure, refine and install as above. macOS resets the profile when HDR is toggl
 | Dell Alienware AW3225QF | HDR | `AW HDR` | white within 0.0006; greys within 0.0023 from 5% signal up |
 | Dell S3225QC | Display P3 preset, SDR | `S32QC P3` | white within 0.0002; greys within 0.002 from 3% signal up |
 | Dell S3225QC | HDR | `S32QC HDR` | white within 0.0012; greys within 0.005 from 5% signal up |
+| Dell U3223QE (IPS Black) | Custom Color, white pre-set with the monitor's RGB gains, SDR | `U32QE P3` | white within 0.0004; greys within 0.002 from 3% signal up |
+| Dell U3223QE (IPS Black) | same | `U32QE Native` | the same curve, describing the measured primaries |
+| Philips 27E1N8900 (RGB OLED) | Native, SDR | `PHL Native` | white within 0.0009; greys within 0.002 from 3% signal up, except 0.0035 at 6%; describes the measured primaries |
 
-All four aim at the QD-OLED white. Earlier profiles (`D65 CIE2015`, `GreenFix`) were steps 1 and 2 above and have been removed; their measurements are kept.
+All aim at the QD-OLED white. On the U3223QE and the Philips that is the same number on a different spectrum, so they still need a by-eye check next to a QD-OLED.
+
+Both of those monitors force a dark gamma (2.6) in their DCI-P3 preset, so they are used in their native-gamut mode (Custom Color on the Dell, Native on the Philips) and the `primaries` command writes the measured primaries into the profile. In CIE 1931 the U3223QE's are R 0.677/0.312, G 0.271/0.682, B 0.148/0.051, close to P3's 0.680/0.320, 0.265/0.690, 0.150/0.060, so it also has a nominal-P3 profile. The Philips' green (0.228/0.713) is far outside P3, so it has only the measured one.
+
+Earlier profiles (`D65 CIE2015`, `GreenFix`) were steps 1 and 2 above and have been removed; their measurements are kept.
 
 In HDR the S3225QC's readings fall into two states about 0.004 apart in x, and refining flips between them, so its HDR profile cannot be made tighter than about 0.005.
 

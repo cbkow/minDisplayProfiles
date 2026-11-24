@@ -106,5 +106,28 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(icc.build_profile("Twice", curves, base=once), once)
 
 
+class ColorantTests(unittest.TestCase):
+    def test_nominal_p3_reproduces_apples_display_p3(self):
+        with open(icc.DISPLAY_P3, "rb") as f:
+            data = f.read()
+        tags = {sig: data[off:off + size] for sig, off, size in icc.read_tags(data)}
+        colorants, chad = colour.profile_colorants(colour.D65, colour.P3_PRIMARIES)
+        for sig, got in zip((b"rXYZ", b"gXYZ", b"bXYZ"), colorants):
+            for a, b in zip(got, icc.read_fixed(tags[sig])):
+                self.assertAlmostEqual(a, b, delta=0.0003, msg=sig)
+        for a, b in zip([v for row in chad for v in row], icc.read_fixed(tags[b"chad"])):
+            self.assertAlmostEqual(a, b, delta=0.0003)
+
+    def test_colorants_add_up_to_d50_and_tags_round_trip(self):
+        colorants, chad = colour.profile_colorants((0.3120, 0.3215), ((0.677, 0.312), (0.271, 0.682), (0.148, 0.051)))
+        for k in range(3):
+            self.assertAlmostEqual(sum(c[k] for c in colorants), colour.D50_XYZ[k], places=6)
+        out = icc.build_profile("x", icc.scale_curves((1, 1, 1)), extra={b"rXYZ": icc.xyz_tag(colorants[0]), b"chad": icc.matrix_tag(chad)})
+        tags = {sig: out[off:off + size] for sig, off, size in icc.read_tags(out)}
+        self.assertEqual(len(icc.read_tags(out)), 11)
+        for a, b in zip(icc.read_fixed(tags[b"rXYZ"]), colorants[0]):
+            self.assertAlmostEqual(a, b, delta=0.00002)
+
+
 if __name__ == "__main__":
     unittest.main()

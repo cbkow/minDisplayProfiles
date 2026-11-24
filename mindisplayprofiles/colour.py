@@ -64,3 +64,32 @@ def white_gains(native_white, target_white=D65, primaries=P3_PRIMARIES):
 def signal_scales(gains, gamma=2.2):
     """Linear gains expressed as signal-domain scales for a power-law display."""
     return [g ** (1 / gamma) for g in gains]
+
+
+# The ICC profile connection white (D50) and the Bradford cone matrix that
+# profiles use to adapt a display's white to it.
+D50_XYZ = [0.9642, 1.0, 0.8249]
+BRADFORD = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]]
+
+
+def matmul(a, b):
+    return [[sum(a[r][k] * b[k][c] for k in range(3)) for c in range(3)] for r in range(3)]
+
+
+def adaptation_to_d50(white):
+    """The Bradford matrix taking XYZ under the given white (xy) to XYZ under D50."""
+    src = mul(BRADFORD, xy_to_XYZ(*white))
+    dst = mul(BRADFORD, D50_XYZ)
+    scale = [[dst[r] / src[r] if r == c else 0.0 for c in range(3)] for r in range(3)]
+    return matmul(inv(BRADFORD), matmul(scale, BRADFORD))
+
+
+def profile_colorants(white, primaries):
+    """What an ICC matrix profile stores for a display with this white and these primaries (xy).
+
+    Returns (colorants, chad): the red, green and blue XYZ adapted to D50, which
+    add up to D50, and the adaptation matrix itself.
+    """
+    chad = adaptation_to_d50(white)
+    m = matmul(chad, rgb_to_xyz_matrix(white, primaries))
+    return [[m[r][c] for r in range(3)] for c in range(3)], chad
