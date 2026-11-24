@@ -101,14 +101,17 @@ Measure, refine and install as above. macOS resets the profile when HDR is toggl
 | Dell U3223QE (IPS Black) | Custom Color, white pre-set with the monitor's RGB gains, SDR | `U32QE P3` | white within 0.0004; greys within 0.002 from 3% signal up |
 | Dell U3223QE (IPS Black) | same | `U32QE Native` | the same curve, describing the measured primaries |
 | Philips 27E1N8900 (RGB OLED) | Native, SDR | `PHL Native` | white within 0.0009; greys within 0.002 from 3% signal up, except 0.0035 at 6%; describes the measured primaries |
+| Philips 27E1N8900 (RGB OLED) | HDR | `PHL HDR` | white within 0.0007; greys within 0.0055 from 3% signal up |
 
-All aim at the QD-OLED white. On the U3223QE and the Philips that is the same number on a different spectrum, so they still need a by-eye check next to a QD-OLED.
+All aim at the QD-OLED white. On the U3223QE and the Philips that is the same number on a different spectrum; both were judged good by eye, though not yet side by side with a QD-OLED.
 
 Both of those monitors force a dark gamma (2.6) in their DCI-P3 preset, so they are used in their native-gamut mode (Custom Color on the Dell, Native on the Philips) and the `primaries` command writes the measured primaries into the profile. In CIE 1931 the U3223QE's are R 0.677/0.312, G 0.271/0.682, B 0.148/0.051, close to P3's 0.680/0.320, 0.265/0.690, 0.150/0.060, so it also has a nominal-P3 profile. The Philips' green (0.228/0.713) is far outside P3, so it has only the measured one.
 
 Earlier profiles (`D65 CIE2015`, `GreenFix`) were steps 1 and 2 above and have been removed; their measurements are kept.
 
 In HDR the S3225QC's readings fall into two states about 0.004 apart in x, and refining flips between them, so its HDR profile cannot be made tighter than about 0.005.
+
+The Philips in HDR responds in coarse steps: some grey levels read identically through different curves, and others jump by about 0.005. A second refine and a curve halfway between two passes were no better, so its HDR profile is the first refine. Its darkest step (3% signal) is also about 11% too bright in HDR, which a curve cannot lower without crushing the steps below it.
 
 Raw readings for every run are in `measurements/`.
 
